@@ -1,3 +1,4 @@
+
 import os
 from dotenv import load_dotenv
 from google import genai
@@ -15,6 +16,9 @@ client = genai.Client(api_key=api_key)
 MODEL_NAME = "gemini-3.5-flash-lite"
 MAX_ATTEMPTS = 3
 
+MIN_TARGET_FACTOR = 0.75
+MAX_TARGET_FACTOR = 1.35
+
 
 def count_words(text):
     return sum(
@@ -28,6 +32,37 @@ def word_limits(text_length):
     max_words = round(text_length * 1.1)
 
     return min_words, max_words
+
+
+def adjust_length_target(
+    text_length,
+    current_target,
+    actual_words
+):
+
+    if actual_words <= 0:
+        return current_target
+
+    adjusted_target = round(
+        current_target * text_length / actual_words
+    )
+
+    min_target = max(
+        1,
+        round(text_length * MIN_TARGET_FACTOR)
+    )
+
+    max_target = max(
+        min_target,
+        round(text_length * MAX_TARGET_FACTOR)
+    )
+
+    adjusted_target = max(
+        min_target,
+        min(max_target, adjusted_target)
+    )
+
+    return adjusted_target
 
 
 def request_text(prompt, source_urls=None):
@@ -70,7 +105,7 @@ ZASADY WYKORZYSTYWANIA ŹRÓDEŁ:
 - Nie dodawaj przypisów ani bibliografii.
 - Lista odczytanych źródeł zostanie wyświetlona
   oddzielnie przez aplikację.
-  
+
 Dopiero po odczytaniu źródeł wykonaj poniższe zadanie:
 
 {prompt}
@@ -126,6 +161,7 @@ def generate_text(prompt, source_urls=None, *, text_length):
     best_difference = float("inf")
 
     current_prompt = prompt
+    current_target = text_length
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
 
@@ -141,7 +177,8 @@ def generate_text(prompt, source_urls=None, *, text_length):
         print(
             f"Próba {attempt}: "
             f"{actual_words} słów "
-            f"(cel: {text_length})"
+            f"(cel użytkownika: {text_length}, "
+            f"cel instrukcji: {current_target})"
         )
 
         if difference < best_difference:
@@ -151,35 +188,65 @@ def generate_text(prompt, source_urls=None, *, text_length):
         if min_words <= actual_words <= max_words:
             return generated_text
 
+        if attempt == MAX_ATTEMPTS:
+            break
+
+        current_target = adjust_length_target(
+            text_length=text_length,
+            current_target=current_target,
+            actual_words=actual_words
+        )
+
+        print(
+            f"Skorygowany cel kolejnej próby: "
+            f"{current_target} słów"
+        )
+
         if actual_words < min_words:
             correction = (
-                "Poprzedni tekst był za krótki. "
                 "Rozwiń omawiane zagadnienie, "
-                "dodając więcej merytorycznych wyjaśnień "
-                "bez zbędnych powtórzeń."
+                "uwzględniając więcej istotnych "
+                "wyjaśnień i zależności. "
+                "Unikaj zbędnych powtórzeń, "
+                "ogólników i sztucznego wydłużania tekstu."
             )
         else:
             correction = (
-                "Poprzedni tekst był za długi. "
                 "Przedstaw zagadnienie bardziej zwięźle, "
-                "zachowując najważniejsze informacje."
+                "ograniczając zbędne szczegóły "
+                "i powtórzenia, ale zachowując "
+                "najważniejsze informacje."
             )
 
         current_prompt = f"""
 {prompt}
 
-DODATKOWA INSTRUKCJA DOTYCZĄCA DŁUGOŚCI:
+SKORYGOWANA INSTRUKCJA DOTYCZĄCA DŁUGOŚCI:
 
-Poprzednia próba zawierała {actual_words} słów.
+Poniższa instrukcja zastępuje wcześniejsze wymagania
+liczbowe dotyczące długości całego tekstu,
+w tym wcześniejszą docelową liczbę słów
+oraz przedział tolerancji.
+
+Nowa docelowa długość całego tekstu:
+{current_target} słów.
+
+Dąż do uzyskania tej liczby słów.
 
 {correction}
 
-Wygeneruj tekst ponownie.
-Docelowa liczba słów: {text_length}.
-Wymagany przedział: {min_words}-{max_words} słów.
+Wygeneruj kompletny tekst od początku.
 
-Zachowaj wszystkie wcześniejsze parametry stylistyczne
-oraz zasady dotyczące poprawności i rzetelności tekstu.
+Zachowaj wszystkie wcześniejsze parametry stylistyczne,
+w tym wymagania dotyczące długości poszczególnych zdań,
+regularności struktury, wygładzenia języka i profilu tonu.
+
+Zachowaj poprawność językową i rzetelność merytoryczną.
+
+Jeżeli zadanie obejmuje wskazane źródła internetowe,
+nie wykraczaj poza zawarte w nich informacje.
+Rzetelność i zgodność z tematem mają pierwszeństwo
+przed osiągnięciem zadanej długości.
 
 Zwróć wyłącznie gotowy tekst.
 """
