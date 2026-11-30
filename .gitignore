@@ -223,3 +223,9 @@ __marimo__/
 .streamlit/secrets.toml
 
 .env
+
+# macOS
+.DS_Store
+
+# Wyniki testów funkcjonalnych
+/test_results/
