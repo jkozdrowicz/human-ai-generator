@@ -1,3 +1,4 @@
+from google.genai.errors import APIError
 import streamlit as st
 from prompts import build_prompt
 from generator import generate_text
@@ -9,7 +10,34 @@ st.set_page_config(
 
 st.title("Generator tekstów")
 
-topic = st.text_input("Temat tekstu")
+generation_mode = st.radio(
+    "Podstawa generowania tekstu",
+    [
+        "Na podstawie tematu",
+        "Na podstawie źródeł internetowych"
+    ]
+)
+
+source_urls = []
+
+if generation_mode == "Na podstawie tematu":
+    topic = st.text_input("Temat tekstu")
+
+else:
+    links = st.text_area(
+        "Linki do źródeł",
+        placeholder="https://...",
+        help="Wprowadź każdy link w osobnej linii.",
+        height=120
+    )
+
+    source_urls = [
+        link.strip()
+        for link in links.splitlines()
+        if link.strip()
+    ]
+
+    topic = st.text_input("Temat tekstu (opcjonalnie)")
 
 text_length = st.number_input(
     "Docelowa liczba słów",
@@ -21,37 +49,77 @@ text_length = st.number_input(
 
 st.subheader("Parametry stylu")
 
-sentence_variability = st.slider(
+st.caption(
+    "1 – profil charakterystyczny dla AI | "
+    "5 – profil zbliżony do stylu ludzkiego"
+)
+
+
+def style_slider(label, left_label, right_label):
+    value = st.slider(
+        label,
+        min_value=1,
+        max_value=5,
+        value=3
+    )
+
+    st.markdown(
+        f"""
+        <div style="
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 0.85rem;
+            margin-bottom: 20px;
+        ">
+            <span>{left_label}</span>
+            <span style="text-align: right;">
+                {right_label}
+            </span>
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    return value
+
+
+sentence_variability = style_slider(
     "Zmienność długości zdań",
-    min_value=1,
-    max_value=5,
-    value=3
+    "AI – jednolite zdania",
+    "Człowiek – zróżnicowane zdania"
 )
 
-structure_regularity = st.slider(
+structure_regularity = style_slider(
     "Regularność struktury",
-    min_value=1,
-    max_value=5,
-    value=3
+    "AI – schematyczna",
+    "Człowiek – swobodna"
 )
 
-language_smoothness = st.slider(
+language_smoothness = style_slider(
     "Wygładzenie języka",
-    min_value=1,
-    max_value=5,
-    value=3
+    "AI – mocno wygładzony",
+    "Człowiek – mniej jednolity"
 )
 
-tone_profile = st.slider(
+tone_profile = style_slider(
     "Profil tonu",
-    min_value=1,
-    max_value=5,
-    value=3
+    "AI – neutralny",
+    "Człowiek – subiektywny"
 )
 
 if st.button("Generuj"):
+
+    if generation_mode == "Na podstawie tematu" and not topic.strip():
+        st.warning("Wprowadź temat tekstu.")
+        st.stop()
+
+    if generation_mode == "Na podstawie źródeł internetowych" and not source_urls:
+        st.warning("Wprowadź przynajmniej jeden link do źródła.")
+        st.stop()
+
     prompt = build_prompt(
-        topic=topic,
+        topic=topic.strip() or "Temat wynikający z podanych źródeł",
         text_length=text_length,
         sentence_variability=sentence_variability,
         structure_regularity=structure_regularity,
@@ -59,15 +127,34 @@ if st.button("Generuj"):
         tone_profile=tone_profile
     )
 
-    with st.spinner("Generowanie tekstu..."):
-        generated_text = generate_text(prompt)
+    try:
+        with st.spinner("Generowanie tekstu..."):
+            generated_text = generate_text(
+                prompt,
+                source_urls=source_urls
+            )
 
-    st.subheader("Wygenerowany tekst")
-    st.write(generated_text)
+        st.subheader("Wygenerowany tekst")
+        st.write(generated_text)
 
-    with st.expander("Pokaż prompt"):
-        st.text_area(
-            "Prompt wysłany do modelu",
-            value=prompt,
-            height=300
+        if source_urls:
+            st.subheader("Wykorzystane źródła")
+
+            for url in source_urls:
+                st.write(url)
+
+        with st.expander("Pokaż prompt bazowy"):
+            st.text_area(
+                "Prompt",
+                value=prompt,
+                height=300
+            )
+
+    except ValueError as error:
+        st.error(str(error))
+
+    except APIError as error:
+        st.error(
+            f"Błąd Gemini API ({error.code}). "
+            "Spróbuj ponownie później."
         )
