@@ -1,7 +1,7 @@
-from google.genai.errors import APIError
 import streamlit as st
 from prompts import build_prompt
-from generator import generate_text
+from generator import generate_text, count_words, word_limits
+from google.genai.errors import APIError
 
 st.set_page_config(
     page_title="Generator tekstów",
@@ -21,9 +21,11 @@ generation_mode = st.radio(
 source_urls = []
 
 if generation_mode == "Na podstawie tematu":
+
     topic = st.text_input("Temat tekstu")
 
 else:
+
     links = st.text_area(
         "Linki do źródeł",
         placeholder="https://...",
@@ -38,6 +40,7 @@ else:
     ]
 
     topic = st.text_input("Temat tekstu (opcjonalnie)")
+
 
 text_length = st.number_input(
     "Docelowa liczba słów",
@@ -56,6 +59,7 @@ st.caption(
 
 
 def style_slider(label, left_label, right_label):
+
     value = st.slider(
         label,
         min_value=1,
@@ -108,18 +112,26 @@ tone_profile = style_slider(
     "Człowiek – subiektywny"
 )
 
+
 if st.button("Generuj"):
 
-    if generation_mode == "Na podstawie tematu" and not topic.strip():
+    if (
+        generation_mode == "Na podstawie tematu"
+        and not topic.strip()
+    ):
         st.warning("Wprowadź temat tekstu.")
         st.stop()
 
-    if generation_mode == "Na podstawie źródeł internetowych" and not source_urls:
+    if (
+        generation_mode == "Na podstawie źródeł internetowych"
+        and not source_urls
+    ):
         st.warning("Wprowadź przynajmniej jeden link do źródła.")
         st.stop()
 
     prompt = build_prompt(
-        topic=topic.strip() or "Temat wynikający z podanych źródeł",
+        topic=topic.strip()
+        or "Temat wynikający z podanych źródeł",
         text_length=text_length,
         sentence_variability=sentence_variability,
         structure_regularity=structure_regularity,
@@ -128,22 +140,52 @@ if st.button("Generuj"):
     )
 
     try:
-        with st.spinner("Generowanie tekstu..."):
+
+        with st.spinner("Generowanie tekstu i kontrola długości..."):
+
             generated_text = generate_text(
                 prompt,
-                source_urls=source_urls
+                source_urls=source_urls,
+                text_length=text_length
             )
 
+        actual_words = count_words(generated_text)
+
+        min_words, max_words = word_limits(text_length)
+
         st.subheader("Wygenerowany tekst")
+
         st.write(generated_text)
 
+        st.caption(
+            f"Liczba słów: {actual_words} | "
+            f"Docelowa liczba słów: {text_length}"
+        )
+
+        if min_words <= actual_words <= max_words:
+
+            st.success(
+                "Długość tekstu mieści się "
+                "w dopuszczalnym zakresie."
+            )
+
+        else:
+
+            st.warning(
+                "Nie udało się osiągnąć wymaganej długości. "
+                "Wyświetlono tekst najbardziej zbliżony "
+                "do zadanej liczby słów."
+            )
+
         if source_urls:
+
             st.subheader("Wykorzystane źródła")
 
             for url in source_urls:
                 st.write(url)
 
         with st.expander("Pokaż prompt bazowy"):
+
             st.text_area(
                 "Prompt",
                 value=prompt,
@@ -151,9 +193,11 @@ if st.button("Generuj"):
             )
 
     except ValueError as error:
+
         st.error(str(error))
 
     except APIError as error:
+
         st.error(
             f"Błąd Gemini API ({error.code}). "
             "Spróbuj ponownie później."
